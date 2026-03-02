@@ -121,7 +121,7 @@ export default function UsersPage() {
     const rows = filteredUsers.map((u) => [
       u.studentId,
       u.name,
-      u.role === 'admin' ? '관리자' : '학생',
+      u.role === 'admin' ? '관리자' : u.role === 'instructor' ? '교수자' : '학생',
       u.isActive ? '활성' : '비활성',
       u.createdAt,
       u.lastLoginAt || '-',
@@ -202,6 +202,7 @@ export default function UsersPage() {
               <div className="flex gap-2">
                 {[
                   { val: 'student', label: '학생' },
+                  { val: 'instructor', label: '교수자' },
                   { val: 'admin', label: '관리자' },
                 ].map((r) => (
                   <button
@@ -316,8 +317,8 @@ export default function UsersPage() {
                         <td className="px-4 py-3 text-sm font-mono text-foreground">{user.studentId}</td>
                         <td className="px-4 py-3 text-sm font-medium text-foreground">{user.name}</td>
                         <td className="px-4 py-3">
-                          <Badge variant={user.role === 'admin' ? 'default' : 'secondary'} className="text-xs">
-                            {user.role === 'admin' ? '관리자' : '학생'}
+                          <Badge variant={user.role === 'admin' ? 'default' : user.role === 'instructor' ? 'secondary' : 'outline'} className="text-xs">
+                            {user.role === 'admin' ? '관리자' : user.role === 'instructor' ? '교수자' : '학생'}
                           </Badge>
                         </td>
                         <td className="px-4 py-3">

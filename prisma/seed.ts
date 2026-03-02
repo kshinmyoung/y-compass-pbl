@@ -7,24 +7,34 @@ async function main() {
   console.log('🌱 Seeding database...')
 
   // ──────────────────────────────
-  // 1. Create Admin
+  // 1. Admin
   // ──────────────────────────────
-  const adminPasswordHash = await bcrypt.hash('admin1234!', 12)
+  const adminHash = await bcrypt.hash('admin1234!', 12)
   const admin = await prisma.user.upsert({
     where: { studentId: 'admin' },
     update: {},
-    create: {
-      studentId: 'admin',
-      name: '관리자',
-      passwordHash: adminPasswordHash,
-      role: 'admin',
-      isActive: true,
-    },
+    create: { studentId: 'admin', name: '관리자', passwordHash: adminHash, role: 'admin', isActive: true },
   })
-  console.log(`✅ Admin created: ${admin.studentId}`)
+  console.log(`✅ Admin: ${admin.studentId}`)
 
   // ──────────────────────────────
-  // 2. Create 10 Students
+  // 2. Instructors (교수자 2명)
+  // ──────────────────────────────
+  const instrHash = await bcrypt.hash('prof1234!', 12)
+  const instructor1 = await prisma.user.upsert({
+    where: { studentId: 'prof001' },
+    update: {},
+    create: { studentId: 'prof001', name: '김교수', passwordHash: instrHash, role: 'instructor', isActive: true },
+  })
+  const instructor2 = await prisma.user.upsert({
+    where: { studentId: 'prof002' },
+    update: {},
+    create: { studentId: 'prof002', name: '이교수', passwordHash: instrHash, role: 'instructor', isActive: true },
+  })
+  console.log(`✅ Instructors: ${instructor1.name}, ${instructor2.name}`)
+
+  // ──────────────────────────────
+  // 3. Students (학생 10명)
   // ──────────────────────────────
   const studentData = [
     { studentId: '20240001', name: '김민준' },
@@ -38,234 +48,192 @@ async function main() {
     { studentId: '20240009', name: '한지민' },
     { studentId: '20240010', name: '오승준' },
   ]
-
+  const stuHash = await bcrypt.hash('student1234!', 10)
   const students = []
   for (const s of studentData) {
-    const passwordHash = await bcrypt.hash('student1234!', 10)
     const student = await prisma.user.upsert({
       where: { studentId: s.studentId },
       update: {},
-      create: {
-        studentId: s.studentId,
-        name: s.name,
-        passwordHash,
-        role: 'student',
-        isActive: true,
-      },
+      create: { studentId: s.studentId, name: s.name, passwordHash: stuHash, role: 'student', isActive: true },
     })
     students.push(student)
-    console.log(`  👤 Student: ${student.name} (${student.studentId})`)
+    console.log(`  👤 ${student.name} (${student.studentId})`)
   }
 
   // ──────────────────────────────
-  // 3. Create 2 Sessions (by admin)
+  // 4. Sessions (수업별 세션)
+  //    김교수 → session-seed-1, session-seed-2
+  //    이교수 → session-seed-3
   // ──────────────────────────────
   const session1 = await prisma.session.upsert({
     where: { id: 'session-seed-1' },
-    update: {},
-    create: {
-      id: 'session-seed-1',
-      title: '2024-1학기 PBL 1차',
-      description: '의료 시스템 문제 해결 프로젝트',
-      createdBy: admin.id,
-    },
+    update: { title: '2026-1학기 PBL 1차', createdBy: instructor1.id },
+    create: { id: 'session-seed-1', title: '2026-1학기 PBL 1차', description: '의료 시스템 문제 해결 프로젝트', createdBy: instructor1.id },
   })
-
   const session2 = await prisma.session.upsert({
     where: { id: 'session-seed-2' },
-    update: {},
-    create: {
-      id: 'session-seed-2',
-      title: '2024-1학기 PBL 2차',
-      description: '환경 지속가능성 탐구 프로젝트',
-      createdBy: admin.id,
-    },
+    update: { title: '2026-1학기 PBL 2차', createdBy: instructor1.id },
+    create: { id: 'session-seed-2', title: '2026-1학기 PBL 2차', description: '환경 지속가능성 탐구 프로젝트', createdBy: instructor1.id },
   })
-  console.log(`✅ Sessions created: ${session1.title}, ${session2.title}`)
+  const session3 = await prisma.session.upsert({
+    where: { id: 'session-seed-3' },
+    update: { title: '2026-1학기 캡스톤 PBL', createdBy: instructor2.id },
+    create: { id: 'session-seed-3', title: '2026-1학기 캡스톤 PBL', description: '스마트 헬스케어 프로젝트', createdBy: instructor2.id },
+  })
+  console.log(`✅ Sessions: ${session1.title}, ${session2.title}, ${session3.title}`)
 
   // ──────────────────────────────
-  // 4. Sample PBL Charts
+  // 5. Enrollments
+  //    session1,2 → students 1~6 (김교수 수업)
+  //    session3   → students 5~10 (이교수 수업, 5~6은 두 수업 중복 수강)
+  // ──────────────────────────────
+  const enrollData = [
+    // 김교수 수업 (1차, 2차) — students[0..5]
+    ...students.slice(0, 6).flatMap((s) => [
+      { sessionId: session1.id, userId: s.id },
+      { sessionId: session2.id, userId: s.id },
+    ]),
+    // 이교수 수업 — students[4..9]
+    ...students.slice(4, 10).map((s) => ({ sessionId: session3.id, userId: s.id })),
+  ]
+  for (const e of enrollData) {
+    await prisma.sessionEnrollment.upsert({
+      where: { sessionId_userId: { sessionId: e.sessionId, userId: e.userId } },
+      update: {},
+      create: e,
+    })
+  }
+  console.log(`✅ Enrollments: session1·2 → 학생1~6, session3 → 학생5~10`)
+
+  // ──────────────────────────────
+  // 6. Sample PBL Charts
   // ──────────────────────────────
   const pblSamples = [
     {
-      student: students[0],
-      hypotheses: '현재 병원 예약 시스템의 비효율성이 환자 만족도 저하의 주요 원인일 것이다.',
-      facts: '병원 평균 대기 시간은 45분이며, 70%의 환자가 예약 시스템에 불만족한다.',
-      learningIssues: '효율적인 예약 알고리즘, 사용자 경험 설계 원칙, 의료 정보 보안 규정',
-      actionPlan: '1) 현재 예약 프로세스 분석 2) 유사 시스템 벤치마킹 3) 프로토타입 설계',
+      sessionId: session1.id, userId: students[0].id,
+      hypotheses: '의료 접근성 문제는 디지털 헬스케어로 해결 가능하다.',
+      facts: '농촌 지역 의료 시설 부족, 원격 진료 기술 발전 중',
+      learningIssues: '원격 진료의 법적 한계, 보험 적용 범위',
+      actionPlan: '국내외 원격진료 사례 조사 및 비교 분석',
     },
     {
-      student: students[1],
-      hypotheses: '디지털 건강 기록 시스템 도입이 의료진의 업무 효율을 30% 향상시킬 것이다.',
-      facts: '종이 기반 기록은 평균 15분의 추가 행정 시간을 요구한다.',
-      learningIssues: 'EHR 시스템 표준, HIPAA 규정, 데이터베이스 설계',
-      actionPlan: '1) 기존 EHR 시스템 분석 2) 의료진 인터뷰 3) 요구사항 도출',
+      sessionId: session1.id, userId: students[1].id,
+      hypotheses: '병원 예약 시스템 개선으로 대기 시간을 50% 줄일 수 있다.',
+      facts: '평균 대기 시간 2시간, AI 예약 시스템 도입 사례 존재',
+      learningIssues: 'AI 예약 알고리즘, 환자 데이터 보호',
+      actionPlan: '스마트 병원 시스템 벤치마킹',
     },
     {
-      student: students[2],
-      hypotheses: '지역사회 기반 예방 의료 프로그램이 만성 질환 발생률을 20% 줄일 수 있다.',
-      facts: '만성 질환의 80%는 예방 가능하며, 조기 발견이 치료 비용을 60% 절감한다.',
-      learningIssues: '예방 의학 원칙, 공중 보건 정책, 커뮤니티 헬스케어 모델',
-      actionPlan: '1) 지역 보건소 방문 2) 예방 프로그램 사례 연구 3) 모델 제안서 작성',
+      sessionId: session3.id, userId: students[4].id,
+      hypotheses: '웨어러블 기기로 만성질환 조기 발견이 가능하다.',
+      facts: '스마트워치 심전도 기능, FDA 승인 사례',
+      learningIssues: '데이터 정확도, 의료 규제',
+      actionPlan: '웨어러블 헬스케어 시장 조사',
     },
   ]
-
-  for (const pbl of pblSamples) {
+  for (const p of pblSamples) {
     await prisma.pblChart.upsert({
-      where: { sessionId_userId: { sessionId: session1.id, userId: pbl.student.id } },
+      where: { sessionId_userId: { sessionId: p.sessionId, userId: p.userId } },
       update: {},
-      create: {
-        sessionId: session1.id,
-        userId: pbl.student.id,
-        hypotheses: pbl.hypotheses,
-        facts: pbl.facts,
-        learningIssues: pbl.learningIssues,
-        actionPlan: pbl.actionPlan,
-      },
+      create: p,
     })
   }
-  console.log(`✅ PBL charts created: ${pblSamples.length}개`)
+  console.log('✅ PBL Charts seeded')
 
   // ──────────────────────────────
-  // 5. Sample KWL Reflections
+  // 7. Sample KWL
   // ──────────────────────────────
   const kwlSamples = [
     {
-      student: students[0],
-      know: '병원 예약 시스템의 기본 구조와 환자 흐름에 대해 알고 있다.',
-      wantToKnow: '최신 의료 정보 기술 트렌드와 AI 활용 사례가 궁금하다.',
-      learned: '사용자 중심 설계의 중요성과 의료 시스템에서의 UX 원칙을 배웠다.',
+      sessionId: session1.id, userId: students[0].id,
+      know: '기본적인 의료 시스템 구조와 1차·2차·3차 병원 분류',
+      wantToKnow: '원격 진료가 실제로 얼마나 효과적인지 데이터',
+      learned: '원격 진료는 경증 질환에 효과적이나 중증은 한계 있음',
     },
     {
-      student: students[3],
-      know: '데이터베이스의 기본 개념과 SQL 쿼리를 알고 있다.',
-      wantToKnow: '의료 데이터 표준(HL7, FHIR)에 대해 더 알고 싶다.',
-      learned: '의료 정보학의 복잡성과 다학제적 접근의 필요성을 깨달았다.',
+      sessionId: session1.id, userId: students[1].id,
+      know: '병원 예약 시스템의 기본 흐름',
+      wantToKnow: 'AI가 예약 최적화에 어떻게 활용되는가',
+      learned: '머신러닝 기반 수요 예측으로 대기 시간 30% 감소 사례 확인',
     },
     {
-      student: students[4],
-      know: '공중 보건의 기본 개념과 역학 조사 방법을 알고 있다.',
-      wantToKnow: '디지털 역학과 데이터 기반 예방 전략이 궁금하다.',
-      learned: '예방 의학이 치료 의학보다 비용 효율적임을 데이터로 확인했다.',
+      sessionId: session3.id, userId: students[4].id,
+      know: '스마트워치 기본 센서 종류',
+      wantToKnow: '의료용 웨어러블과 일반 웨어러블의 차이',
+      learned: 'FDA Class II 인증 기준과 임상 검증 절차',
     },
   ]
-
-  for (const kwl of kwlSamples) {
+  for (const k of kwlSamples) {
     await prisma.reflectionKWL.upsert({
-      where: { sessionId_userId: { sessionId: session1.id, userId: kwl.student.id } },
+      where: { sessionId_userId: { sessionId: k.sessionId, userId: k.userId } },
+      update: {},
+      create: k,
+    })
+  }
+  console.log('✅ KWL Reflections seeded')
+
+  // ──────────────────────────────
+  // 8. Sample Questions & Answers
+  // ──────────────────────────────
+  await prisma.question.upsert({
+    where: { id: 'q-seed-1' },
+    update: {},
+    create: {
+      id: 'q-seed-1',
+      sessionId: session1.id,
+      userId: students[0].id,
+      title: '원격 진료와 대면 진료의 효과 차이는?',
+      body: '경증 질환 기준으로 원격 진료와 대면 진료의 치료 결과에 유의미한 차이가 있나요?',
+      visibility: 'public',
+    },
+  })
+  await prisma.question.upsert({
+    where: { id: 'q-seed-2' },
+    update: {},
+    create: {
+      id: 'q-seed-2',
+      sessionId: session1.id,
+      userId: students[1].id,
+      title: '보험 적용이 안 되는 원격 진료 비용은?',
+      body: '현재 건강보험 미적용 원격 진료 항목은 어떤 것들이 있나요?',
+      visibility: 'private',
+    },
+  })
+  await prisma.question.upsert({
+    where: { id: 'q-seed-3' },
+    update: {},
+    create: {
+      id: 'q-seed-3',
+      sessionId: session3.id,
+      userId: students[4].id,
+      title: '웨어러블 데이터의 의료 활용 법적 근거는?',
+      body: '환자가 착용한 웨어러블 기기 데이터를 진료에 활용할 때 법적 근거가 있나요?',
+      visibility: 'public',
+    },
+  })
+
+  // 답변 (교수자가 답변)
+  const q1 = await prisma.question.findUnique({ where: { id: 'q-seed-1' } })
+  if (q1) {
+    await prisma.answer.upsert({
+      where: { questionId: 'q-seed-1' },
       update: {},
       create: {
-        sessionId: session1.id,
-        userId: kwl.student.id,
-        know: kwl.know,
-        wantToKnow: kwl.wantToKnow,
-        learned: kwl.learned,
+        questionId: 'q-seed-1',
+        userId: instructor1.id,
+        body: '연구에 따르면 감기·피부질환 등 경증에서는 원격 진료 만족도가 대면과 유사합니다. 다만 청진·촉진이 필요한 경우 한계가 있습니다.',
       },
     })
   }
-  console.log(`✅ KWL reflections created: ${kwlSamples.length}개`)
+  console.log('✅ Questions & Answers seeded')
 
-  // ──────────────────────────────
-  // 6. Sample Questions
-  // ──────────────────────────────
-  const questionSamples = [
-    {
-      student: students[0],
-      title: '의료 예약 시스템에서 동시성 처리는 어떻게 하나요?',
-      body: '여러 환자가 동시에 같은 시간대를 예약하려 할 때 발생하는 충돌을 어떻게 처리해야 할까요? 트랜잭션 관리 방법이 궁금합니다.',
-      visibility: 'public',
-      withAnswer: true,
-      answerBody: '이중 예약 충돌은 데이터베이스 레벨의 비관적 잠금(Pessimistic Locking) 또는 낙관적 잠금(Optimistic Locking)으로 해결할 수 있습니다. 의료 시스템에서는 데이터 일관성이 중요하므로 SELECT FOR UPDATE를 활용한 비관적 잠금을 권장합니다.',
-    },
-    {
-      student: students[1],
-      title: 'FHIR 표준에서 Patient 리소스 구조가 어떻게 되나요?',
-      body: 'HL7 FHIR의 Patient 리소스를 구현해야 하는데, 필수 필드와 선택 필드의 구분이 헷갈립니다. 참고할 수 있는 예시 코드가 있을까요?',
-      visibility: 'public',
-      withAnswer: false,
-    },
-    {
-      student: students[2],
-      title: '개인 질문: 프로젝트 제출 기한 연장 가능한가요?',
-      body: '개인 사정으로 이번 주 제출이 어렵습니다. 1주일 연장이 가능한지 문의드립니다.',
-      visibility: 'private',
-      withAnswer: true,
-      answerBody: '네, 다음 주 금요일까지 연장을 허용합니다. 제출 전 반드시 이메일로 사전 통보해주세요.',
-    },
-    {
-      student: students[5],
-      title: '예방 의학 프로그램의 효과 측정 지표는 무엇인가요?',
-      body: '커뮤니티 기반 예방 프로그램의 성공 여부를 어떤 지표로 측정할 수 있나요? QALY나 DALYs 외에 다른 지표가 있는지 궁금합니다.',
-      visibility: 'public',
-      withAnswer: false,
-    },
-  ]
-
-  for (const q of questionSamples) {
-    const question = await prisma.question.create({
-      data: {
-        sessionId: session1.id,
-        userId: q.student.id,
-        title: q.title,
-        body: q.body,
-        visibility: q.visibility,
-      },
-    })
-
-    if (q.withAnswer && q.answerBody) {
-      await prisma.answer.create({
-        data: {
-          questionId: question.id,
-          userId: admin.id,
-          body: q.answerBody,
-        },
-      })
-    }
-  }
-  console.log(`✅ Questions created: ${questionSamples.length}개`)
-
-  // ──────────────────────────────
-  // 7. Sample data for Session 2
-  // ──────────────────────────────
-  await prisma.pblChart.upsert({
-    where: { sessionId_userId: { sessionId: session2.id, userId: students[6].id } },
-    update: {},
-    create: {
-      sessionId: session2.id,
-      userId: students[6].id,
-      hypotheses: '재생 에너지 전환이 탄소 배출을 50% 이상 감소시킬 것이다.',
-      facts: '현재 화석 연료가 전체 에너지의 75%를 차지하고 있다.',
-      learningIssues: '태양광 에너지 기술, 에너지 저장 시스템, 탄소 중립 정책',
-      actionPlan: '1) 지역 에너지 사용 현황 분석 2) 재생 에너지 기술 조사 3) 전환 로드맵 작성',
-    },
-  })
-
-  await prisma.reflectionKWL.upsert({
-    where: { sessionId_userId: { sessionId: session2.id, userId: students[7].id } },
-    update: {},
-    create: {
-      sessionId: session2.id,
-      userId: students[7].id,
-      know: '기후 변화의 기본 메커니즘과 온실 가스 효과를 이해하고 있다.',
-      wantToKnow: '탄소 포집 기술의 현재 수준과 경제적 타당성이 궁금하다.',
-      learned: '지속 가능한 개발이 경제 성장과 양립 가능함을 사례를 통해 학습했다.',
-    },
-  })
-
-  console.log('\n🎉 Seeding completed!')
-  console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
-  console.log('📝 Login Credentials:')
-  console.log('  Admin   : studentId=admin      / password=admin1234!')
-  console.log('  Student : studentId=20240001   / password=student1234!')
-  console.log('  (All 10 students use: student1234!)')
-  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n')
+  console.log('\n🎉 Seed completed!')
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+  console.log('관리자    | admin      / admin1234!')
+  console.log('교수자1   | prof001    / prof1234!  (김교수 — 1차·2차)')
+  console.log('교수자2   | prof002    / prof1234!  (이교수 — 캡스톤)')
+  console.log('학생1~10  | 20240001~10 / student1234!')
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 }
 
-main()
-  .catch((e) => {
-    console.error(e)
-    process.exit(1)
-  })
-  .finally(async () => {
-    await prisma.$disconnect()
-  })
+main().catch(console.error).finally(() => prisma.$disconnect())

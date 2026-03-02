@@ -3,6 +3,21 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth-options'
 import { prisma } from '@/lib/prisma'
 
+async function checkSessionAccess(role: string, userId: string, sessionId: string) {
+  if (role === 'admin') return true
+  if (role === 'instructor') {
+    const s = await prisma.session.findUnique({ where: { id: sessionId } })
+    return s?.createdBy === userId
+  }
+  if (role === 'student') {
+    const enroll = await prisma.sessionEnrollment.findUnique({
+      where: { sessionId_userId: { sessionId, userId } },
+    })
+    return !!enroll
+  }
+  return false
+}
+
 // GET /api/questions?sessionId=xxx
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions)
@@ -10,61 +25,57 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url)
   const sessionId = searchParams.get('sessionId')
-
   if (!sessionId) return NextResponse.json({ error: 'sessionId required' }, { status: 400 })
 
-  try {
-    const isAdmin = session.user.role === 'admin'
+  const { role, id: userId } = session.user
+  const hasAccess = await checkSessionAccess(role, userId, sessionId)
+  if (!hasAccess) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
+  try {
     const questions = await prisma.question.findMany({
       where: {
         sessionId,
-        // Students can only see public questions or their own private questions
-        ...(!isAdmin
-          ? {
-              OR: [
-                { visibility: 'public' },
-                { userId: session.user.id },
-              ],
-            }
+        // 비공개 질문 필터: admin·instructor는 전체, student는 본인 것만
+        ...(role === 'student'
+          ? { OR: [{ visibility: 'public' }, { userId }] }
           : {}),
       },
       include: {
         user: { select: { id: true, name: true, studentId: true } },
         answer: {
-          include: {
-            user: { select: { name: true } },
-          },
+          include: { user: { select: { name: true } } },
         },
       },
       orderBy: { createdAt: 'desc' },
     })
-
     return NextResponse.json(questions)
   } catch (error) {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
 
-// POST /api/questions - 질문 작성
+// POST /api/questions — student만 작성
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions)
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!session || session.user.role !== 'student') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   try {
-    const body = await request.json()
-    const { sessionId, title, body: questionBody, visibility } = body
-
-    if (!sessionId || !title?.trim() || !questionBody?.trim()) {
+    const { sessionId, title, body, visibility } = await request.json()
+    if (!sessionId || !title?.trim() || !body?.trim()) {
       return NextResponse.json({ error: '필수 항목을 입력해주세요.' }, { status: 400 })
     }
 
+    const userId = session.user.id
+    const enroll = await prisma.sessionEnrollment.findUnique({
+      where: { sessionId_userId: { sessionId, userId } },
+    })
+    if (!enroll) return NextResponse.json({ error: 'Not enrolled' }, { status: 403 })
+
     const question = await prisma.question.create({
       data: {
-        sessionId,
-        userId: session.user.id,
+        sessionId, userId,
         title: title.trim(),
-        body: questionBody.trim(),
+        body: body.trim(),
         visibility: visibility === 'private' ? 'private' : 'public',
       },
       include: {
@@ -72,7 +83,6 @@ export async function POST(request: NextRequest) {
         answer: true,
       },
     })
-
     return NextResponse.json(question, { status: 201 })
   } catch (error) {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

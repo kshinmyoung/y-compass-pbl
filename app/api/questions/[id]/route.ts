@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth-options'
 import { prisma } from '@/lib/prisma'
 
 // DELETE /api/questions/[id]
+// admin: 전체, instructor: 자기 세션, student: 본인 질문
 export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -12,11 +13,18 @@ export async function DELETE(
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   try {
-    const question = await prisma.question.findUnique({ where: { id: params.id } })
+    const question = await prisma.question.findUnique({
+      where: { id: params.id },
+      include: { session: { select: { createdBy: true } } },
+    })
     if (!question) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-    // Only owner or admin can delete
-    if (question.userId !== session.user.id && session.user.role !== 'admin') {
+    const { role, id: userId } = session.user
+    const isAdmin = role === 'admin'
+    const isOwner = question.userId === userId
+    const isSessionInstructor = role === 'instructor' && question.session.createdBy === userId
+
+    if (!isAdmin && !isOwner && !isSessionInstructor) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

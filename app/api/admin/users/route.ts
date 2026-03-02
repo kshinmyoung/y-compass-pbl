@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
         studentId: studentId.trim(),
         name: name.trim(),
         passwordHash,
-        role: role === 'admin' ? 'admin' : 'student',
+        role: ['admin', 'instructor', 'student'].includes(role) ? role : 'student',
         isActive: true,
       },
       select: {
