@@ -1,0 +1,114 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ──────────────────────────────────────
+// Enums (SQLite는 enum 미지원 → String 사용)
+// ──────────────────────────────────────
+
+// Role: "admin" | "student"
+// Visibility: "public" | "private"
+
+model User {
+  id           String    @id @default(cuid())
+  studentId    String    @unique
+  name         String
+  passwordHash String
+  role         String    @default("student") // "admin" | "student"
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  lastLoginAt  DateTime?
+
+  // Relations
+  sessions     Session[]     @relation("SessionCreator")
+  pblCharts    PblChart[]
+  reflections  ReflectionKWL[]
+  questions    Question[]
+  answers      Answer[]
+}
+
+model Session {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  creator     User          @relation("SessionCreator", fields: [createdBy], references: [id])
+  pblCharts   PblChart[]
+  reflections ReflectionKWL[]
+  questions   Question[]
+}
+
+model PblChart {
+  id             String   @id @default(cuid())
+  sessionId      String
+  userId         String
+  hypotheses     String   @default("")
+  facts          String   @default("")
+  learningIssues String   @default("")
+  actionPlan     String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+}
+
+model ReflectionKWL {
+  id          String   @id @default(cuid())
+  sessionId   String
+  userId      String
+  know        String   @default("")
+  wantToKnow  String   @default("")
+  learned     String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+}
+
+model Question {
+  id         String   @id @default(cuid())
+  sessionId  String
+  userId     String
+  title      String
+  body       String
+  visibility String   @default("public") // "public" | "private"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  session Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answer  Answer?
+}
+
+model Answer {
+  id         String   @id @default(cuid())
+  questionId String   @unique
+  userId     String
+  body       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
